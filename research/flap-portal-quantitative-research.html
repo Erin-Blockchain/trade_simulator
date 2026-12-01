@@ -1,0 +1,162 @@
+<p>This study tests a specific entry-and-exit strategy on Flap Portal launches attributed to a selected cohort of developers on BNB Smart Chain. The strategy enters at the highest observed trade price during the first 60 seconds after launch. A position exits when either the price reaches 15% below entry or a trade prints strictly below a confirmed reference swing low, whichever occurs first. Each successful simulation uses a fixed $100 stake.</p>
+
+<p>The seven-day selection window is used only to define the developer cohort: developers must have 3–20 launches, and no more than 50% of their seed launches can have fewer than 100 core-defined trade rows in the first 180 seconds. The strategy is then evaluated against all launches from those developers in a separate rolling 30-day historical window. The filters establish which developers are included; the central test is how the specified entry-and-exit rules perform on their launches.</p>
+
+<blockquote><p><strong>Key result:</strong> the final cohort contains 19 developers and 218 launches in the 30-day analysis window. Of 205 successful simulations, one developer was profitable and eighteen were loss-making. Aggregate marked P&amp;L was <strong>−$2,633.54</strong>, equal to a capital-weighted return of <strong>−12.85%</strong>. Nine simulations were still open and marked to market, so this is not fully realised P&amp;L.</p></blockquote>
+
+<h2>Study scope and data provenance</h2>
+<p>The study covers Flap Portal launches on BNB Smart Chain. The 30-day analysis window runs from <strong>31 October 2026 at 15:07:29 UTC to 30 November 2026 at 15:07:29 UTC</strong>. Developer selection uses the preceding seven-day window, from <strong>23 November 2026 at 15:07:29 UTC to 30 November 2026 at 15:07:29 UTC</strong>.</p>
+<p>The source population and stage counts were reconstructed from the supplied read-only SQLite diagnostic. Developer-level performance results were taken from the supplied complete CSV. One developer was removed from the final cohort because two of its three seed launches were below the 100-trade threshold, giving a low-activity share of 66.67%, above the exclusion threshold.</p>
+<p><strong>Important calculation note:</strong> the backtest was not rerun. The revised totals in this report were recalculated by removing the disqualified developer's row from the complete developer-level CSV and summing the remaining 19 developer records. The 30-day cohort count was reconciled from 221 to 218 by removing that developer's three launches.</p>
+<p><strong>Anonymization:</strong> one confidential developer wallet is represented only as <strong>DEV X</strong> throughout the research package. Its original wallet address is not included in this article or in the accompanying report charts. The developer excluded by the final activity-quality rule is also omitted from the final cohort and its ranking.</p>
+
+<h2>Primary research question</h2>
+<p>Across the rolling 30-day historical window, how did launches from the selected Flap Portal developers perform when entered at the highest observed trade price in the first 60 seconds after launch and exited at whichever occurred first: a 15% stop-loss below entry or the first trade strictly below a confirmed reference swing low?</p>
+
+<h2>1. Developer selection methodology</h2>
+<p>The selection pipeline has three stages. The first two stages identify developers from the seven-day seed window. The third stage expands the surviving developers into their full 30-day Flap Portal launch history.</p>
+
+<h3>Stage 0: initial seven-day launch population</h3>
+<p>The starting universe contained <strong>52,645 Flap Portal launches</strong> attributed to <strong>3,974 unique developers</strong>. Developer attribution uses the launch transaction sender (<code>tx.from</code>).</p>
+
+<h3>Stage 1: retain developers with 3–20 launches</h3>
+<p>All seven-day launches were counted per developer. Developers were retained only if they had between <strong>3 and 20 launches inclusive</strong> during the selection window. This removed developers with fewer than three launches and developers with more than twenty.</p>
+<ul>
+<li><strong>2,507 developers</strong> were excluded for having fewer than three launches.</li>
+<li><strong>374 developers</strong> were excluded for having more than twenty launches.</li>
+<li><strong>1,093 developers</strong> remained, representing <strong>9,442 launches</strong>.</li>
+</ul>
+<figure><img src="/static/research/flap/01_developer_selection_funnel.png" alt="Developer selection funnel showing 3,974 developers reduced to 1,093 and then 19" loading="lazy"><figcaption>Figure 1. Unique developers remaining after each selection stage. The activity-quality rule reduces the Stage 1 group from 1,093 developers to 19.</figcaption></figure>
+
+<h3>Stage 2: exclude developers with more than 50% low-activity launches</h3>
+<p>For each developer retained after Stage 1, early trading activity was measured across all of that developer's seed launches. A launch was treated as low activity when it had <strong>fewer than 100 core-defined trade rows in the first 180 seconds</strong>.</p>
+<p>A developer was excluded only when <strong>more than 50%</strong> of their seven-day launches were low activity. Exactly 50% low activity was retained. This is a developer-level rule: it evaluates the share of low-activity launches for the developer, rather than requiring every individual launch to pass the threshold.</p>
+<p>After applying the rule:</p>
+<ul>
+<li><strong>19 developers</strong> remained, with <strong>94 seed launches</strong>.</li>
+<li><strong>70 launches</strong> reached at least 100 trades in the first 180 seconds.</li>
+<li><strong>24 launches</strong> remained below 100 trades.</li>
+<li><strong>1,074 developers</strong>, representing <strong>9,348 seed launches</strong>, were excluded at this stage.</li>
+</ul>
+<figure><img src="/static/research/flap/02_launch_population_funnel.png" alt="Launch population funnel showing 52,645 seven-day launches reduced to 9,442 and then 94 seed launches" loading="lazy"><figcaption>Figure 2. Launch population at each seven-day selection stage. Stage 3 is a separate expansion into the 30-day historical window.</figcaption></figure>
+
+<h3>Activity-cache checks and unresolved records</h3>
+<p>The diagnostic initially identified five missing activity-cache rows. Two were manually resolved: one launch had 456 trades and another had 3 trades. Those resolutions caused the borderline three-launch developer to fail the activity-quality rule because two of its three launches were below 100 trades (66.67%).</p>
+<p>Three other activity-cache rows remained unresolved. They belonged to developers who were already certain to fail the rule even if the missing launches were treated as activity-qualified. These records therefore do not change the final selection of 19 developers, but they remain a documented data-quality limitation. No seed launches in the final 19-developer cohort were incomplete or unmeasurable.</p>
+
+<h3>Stage 3: expand the selected developers into 30-day history</h3>
+<p>After the 19 developers had been selected, their launch histories were expanded across the full 30-day analysis window. The study examined <strong>168,441 total Portal launches</strong> in that period and found <strong>218 launches</strong> belonging to the retained developers.</p>
+<p>The 100-trade seed activity filter was <strong>not reapplied</strong> to each launch in the 30-day historical window. The seven-day activity rule selected developers; Stage 3 then included all launches from those developers that fell inside the 30-day window.</p>
+
+<h2>2. Trading simulation methodology</h2>
+<p>The 218 launches in the selected-developer 30-day cohort were evaluated using a consistent entry and exit framework. Each successful simulation used a fixed $100 stake.</p>
+
+<h3>Entry: highest observed trade price in the first minute</h3>
+<p>Entry was set to the <strong>highest observed trade price during the first 60 seconds after launch</strong>. The study retained the existing launch-relative minute construction. It did not replace that construction with UTC-aligned candles.</p>
+
+<h3>Exit rule A: 15% stop-loss</h3>
+<p>The stop-loss was placed <strong>15% below the entry price</strong>. If the stop-loss condition was the first qualifying exit condition observed in chronological order, it determined the simulation's exit.</p>
+
+<h3>Exit rule B: confirmed lower-low break</h3>
+<p>The alternative price-structure exit was the first observed trade strictly below an established reference swing low. A reference low was accepted only after the local trough and its subsequent completed higher-low candle satisfied the implementation rule.</p>
+<p>Stop-loss and lower-low conditions were evaluated chronologically. Whichever qualifying condition occurred first determined the exit reason. This matters because a lower-low break could appear later in a price history but would not be counted as the exit if another qualifying condition had already closed the simulation.</p>
+
+<h3>Position sizing, USD valuation and skipped launches</h3>
+<p>Each successful simulation used a fixed <strong>$100 stake</strong>. Entry and exit values were converted into USD using the strategy's price definitions. Quote assets without an available CoinGecko contract listing or a usable USD price were skipped rather than assigned a substitute valuation.</p>
+<p>As a result, <strong>13 launches were skipped</strong> because their quote assets could not be priced reliably. These are not treated as zero-return trades and are not included in the successful-simulation P&amp;L.</p>
+
+<h3>How the two historical windows fit together</h3>
+<p>The seven-day window was used only to select developers. The 30-day window then included every launch from those selected developers timestamped inside the analysis period. The 100-trade seed filter was not applied again to each of the 218 historical launches. This separation is important when interpreting the results: the activity threshold is part of developer selection, not a per-trade entry condition for the full 30-day cohort.</p>
+
+<h2>3. Aggregate simulation results</h2>
+<p>The final 30-day cohort contained 218 selected-developer launches. Of these, <strong>205 simulations completed successfully</strong> and <strong>13 were skipped</strong> because quote-asset USD pricing was unavailable.</p>
+<table>
+<thead><tr><th>Metric</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>Selected developers</td><td>19</td></tr>
+<tr><td>30-day launches in final cohort</td><td>218</td></tr>
+<tr><td>Successful simulations</td><td>205</td></tr>
+<tr><td>Skipped launches: unpriceable quote</td><td>13</td></tr>
+<tr><td>Stake per successful simulation</td><td>$100.00</td></tr>
+<tr><td>Capital allocated to successful simulations</td><td>$20,500.00</td></tr>
+<tr><td>Ending simulated value</td><td>$17,866.46</td></tr>
+<tr><td>Aggregate P&amp;L</td><td><strong>−$2,633.54</strong></td></tr>
+<tr><td>Weighted return</td><td><strong>−12.85%</strong></td></tr>
+<tr><td>Profitable / loss-making developers</td><td>1 / 18</td></tr>
+</tbody>
+</table>
+
+<h3>Weighted-return calculation</h3>
+<p>Weighted return is calculated as aggregate P&amp;L divided by the capital allocated to the 205 successful simulations:</p>
+<div class="math math-calculation" role="math" aria-label="Negative 2,633 dollars and 54 cents divided by 20,500 dollars, multiplied by 100, equals negative 12.8465 percent, approximately negative 12.85 percent."><span class="math-fraction" aria-hidden="true"><span class="math-numerator">−$2,633.54</span><span class="math-denominator">$20,500.00</span></span><span class="math-result">× 100 = −12.8465% ≈ <strong>−12.85%</strong></span></div>
+<p>This is a capital-weighted aggregate. It is not the arithmetic average of the 19 developer-level return percentages.</p>
+
+<h2>4. Developer-level performance ranking</h2>
+<p>The table below ranks all 19 retained developers from the highest 30-day P&amp;L to the largest loss. Wallets are abbreviated for display. The confidential wallet remains identified only as <strong>DEV X</strong>.</p>
+<figure><img src="/static/research/flap/03_developer_pnl_ranking.png" alt="Developer profit and loss ranking for 19 retained Flap Portal developers" loading="lazy"><figcaption>Figure 3. Developer-level P&amp;L, ranked from highest profit to largest loss. DEV X is the anonymized confidential wallet.</figcaption></figure>
+<figure><img src="/static/research/flap/05_developer_return_ranking.png" alt="Per-developer percentage return ranking for the 19 retained developers" loading="lazy"><figcaption>Figure 4. Per-developer return percentages. These returns are not equally weighted in the aggregate return.</figcaption></figure>
+<table>
+<thead><tr><th>Rank</th><th>Developer / wallet</th><th>P&amp;L (USD)</th><th>Return</th><th>30-day launches</th><th>Simulated</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>0x6b84ed9d…d134b159</td><td>+$44.17</td><td>+5.52%</td><td>8</td><td>8</td></tr>
+<tr><td>2</td><td>DEV X</td><td>−$26.37</td><td>−1.88%</td><td>14</td><td>14</td></tr>
+<tr><td>3</td><td>0x9a402365…7c4c55b5</td><td>−$45.00</td><td>−15.00%</td><td>3</td><td>3</td></tr>
+<tr><td>4</td><td>0xe7d7e244…094b207b</td><td>−$45.00</td><td>−15.00%</td><td>3</td><td>3</td></tr>
+<tr><td>5</td><td>0xcfb7c0a2…24651910</td><td>−$45.03</td><td>−15.01%</td><td>3</td><td>3</td></tr>
+<tr><td>6</td><td>0xa01ef58e…70558b4a</td><td>−$47.44</td><td>−11.86%</td><td>4</td><td>4</td></tr>
+<tr><td>7</td><td>0x2be1d183…47b05cd9</td><td>−$60.00</td><td>−15.00%</td><td>4</td><td>4</td></tr>
+<tr><td>8</td><td>0x3008f6e4…2d4c0f1b</td><td>−$60.00</td><td>−15.00%</td><td>4</td><td>4</td></tr>
+<tr><td>9</td><td>0x1b9b790b…6ca46cc4</td><td>−$90.00</td><td>−15.00%</td><td>8</td><td>6</td></tr>
+<tr><td>10</td><td>0xc98a60fe…ce7f3de9</td><td>−$90.00</td><td>−15.00%</td><td>6</td><td>6</td></tr>
+<tr><td>11</td><td>0x80e4a7af…6b108161</td><td>−$105.00</td><td>−15.00%</td><td>7</td><td>7</td></tr>
+<tr><td>12</td><td>0x162eb2b9…b09df503</td><td>−$119.67</td><td>−14.96%</td><td>11</td><td>8</td></tr>
+<tr><td>13</td><td>0xab4a0d4f…0801dc50</td><td>−$157.79</td><td>−14.34%</td><td>12</td><td>11</td></tr>
+<tr><td>14</td><td>0x208bca77…73c50338</td><td>−$165.00</td><td>−15.00%</td><td>13</td><td>11</td></tr>
+<tr><td>15</td><td>0xcec053a8…4c8d55f8</td><td>−$179.99</td><td>−15.00%</td><td>12</td><td>12</td></tr>
+<tr><td>16</td><td>0x9ca0eb65…56a10492</td><td>−$188.96</td><td>−13.50%</td><td>16</td><td>14</td></tr>
+<tr><td>17</td><td>0x14dec1eb…64fdb052</td><td>−$227.03</td><td>−15.14%</td><td>15</td><td>15</td></tr>
+<tr><td>18</td><td>0x457c6ba4…a7775f49</td><td>−$335.42</td><td>−12.90%</td><td>26</td><td>26</td></tr>
+<tr><td>19</td><td>0xea1a19ed…06700c90</td><td>−$690.01</td><td>−15.00%</td><td>49</td><td>46</td></tr>
+</tbody>
+</table>
+<p>Rank 1 was the only profitable developer in the retained cohort, with <strong>+$44.17 (+5.52%)</strong>. DEV X ranked second by P&amp;L at <strong>−$26.37 (−1.88%)</strong>. The largest loss was <strong>−$690.01 (−15.00%)</strong>, recorded by the developer ranked nineteenth.</p>
+
+<h2>5. Exit and skip distribution</h2>
+<p>The 205 successful simulations comprised 196 closed exits and nine positions that remained open at the end of the analysis snapshot. The closed exits were split between the stop-loss and lower-low conditions.</p>
+<figure><img src="/static/research/flap/04_trade_outcomes.png" alt="Trade outcomes showing 184 stop-loss exits, 12 lower-low exits, nine open marks and 13 unpriceable quote skips" loading="lazy"><figcaption>Figure 5. Outcome distribution for the adjusted 19-developer cohort. The 13 skipped launches are shown separately from the 205 successful simulations.</figcaption></figure>
+<table>
+<thead><tr><th>Outcome</th><th>Count</th><th>Share of 205 successful simulations</th><th>Interpretation</th></tr></thead>
+<tbody>
+<tr><td>Stop-loss exits</td><td>184</td><td>89.8%</td><td>Closed by the 15% stop-loss condition.</td></tr>
+<tr><td>Lower-low exits</td><td>12</td><td>5.9%</td><td>Closed by the confirmed lower-low condition.</td></tr>
+<tr><td>Open mark-to-market positions</td><td>9</td><td>4.4%</td><td>Still open and valued at the analysis snapshot.</td></tr>
+<tr><td>Skipped: unpriceable quote</td><td>13</td><td>Not included</td><td>Excluded because a reliable quote-asset USD price was unavailable.</td></tr>
+</tbody>
+</table>
+<p>Twenty lower-low breaks were detected in the price histories, but only twelve determined the recorded exit reason. In some cases, another qualifying exit condition occurred first when the rules were evaluated chronologically. The nine open positions are marked to market; their contribution could change if they later close at different prices.</p>
+
+<h2>6. Limitations and interpretation</h2>
+<ul>
+<li><strong>Historical sample:</strong> this is a study of Flap Portal launches on BNB Smart Chain over the stated windows. It does not establish future performance.</li>
+<li><strong>No backtest rerun:</strong> the final performance figures were recomputed by removing the disqualified developer's row from the complete developer-level CSV. Every launch was not re-simulated for this revision.</li>
+<li><strong>Open positions:</strong> nine simulations remained open and were marked to market. Their contribution may change if those positions are later closed at different prices.</li>
+<li><strong>Execution costs:</strong> the supplied output does not deduct gas, all execution costs, slippage or MEV. The results are simulated strategy outputs, not net realised portfolio accounting.</li>
+<li><strong>Unpriceable quote assets:</strong> thirteen launches were skipped because their quote assets could not be valued using the accepted price source. They are not treated as zero-return trades.</li>
+<li><strong>Activity-cache records:</strong> three unresolved cache records remained in developers already definitively excluded. They do not affect the final selected cohort, but they remain a data-quality limitation.</li>
+<li><strong>Selection is not a trading signal by itself:</strong> the frequency and activity filters define the developer cohort; the simulation results describe what happened under the specified entry and exit rules. Neither step demonstrates that the same outcomes will repeat.</li>
+</ul>
+
+<h2>7. Conclusion</h2>
+<p>The central test applied the first-minute-high entry to launches from the 19 selected developers. Across their <strong>218 launches</strong> in the 30-day window, the strategy produced <strong>205 successful simulations</strong>; <strong>13 launches were skipped</strong> because quote-asset USD pricing was unavailable. Each simulated position exited at the first of a 15% stop-loss below entry or a confirmed lower-low break.</p>
+<p>The aggregate marked P&amp;L was <strong>−$2,633.54</strong>, equivalent to a <strong>−12.85% weighted return</strong>. Only one of the 19 developers was profitable in the supplied results. Nine successful simulations remained open and were marked to market, so the aggregate is not entirely realised P&amp;L.</p>
+<p>The result does <strong>not</strong> support profitability for this sample. It provides a historical baseline for testing how the entry-and-exit rule behaves across Flap Portal developers. Any follow-up should retain the distinction between the developer-selection criteria, the trade simulation assumptions and the actual costs and execution conditions that a live strategy would face.</p>
+
+<h2>Appendix: anonymization and calculation notes</h2>
+<ul>
+<li>The confidential wallet is represented only as <strong>DEV X</strong>.</li>
+<li>The developer excluded by the final activity-quality rule is omitted from the final ranking and aggregates.</li>
+<li>The ranking is sorted by 30-day P&amp;L descending.</li>
+<li>Aggregate metrics are recomputed from the remaining 19 developer rows; the backtest was not rerun.</li>
+<li>Developer selection window: <strong>23–30 November 2026 UTC</strong>.</li>
+<li>Analysis window: <strong>31 October–30 November 2026 UTC</strong>.</li>
+</ul>

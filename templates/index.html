@@ -930,7 +930,7 @@
                 <a class="research-card" href="/research/{{ a.slug }}">
                     <img src="{{ url_for('static', filename='research/' ~ a.slug ~ '.png') }}" alt="{{ a.title }}" loading="lazy">
                     <div class="research-card-body">
-                        <div class="research-meta sec-{{ a.section }}">{% if a.section == 'bnb' %}EP {{ '%02d' % a.ep }}{% else %}{{ a.section_name | upper }}{% endif %} · {{ a.minutes }} min read</div>
+                        <div class="research-meta sec-{{ a.section }}">{% if a.meta_label %}{{ a.meta_label }}{% elif a.section == 'bnb' %}EP {{ '%02d' % a.ep }}{% else %}{{ a.section_name | upper }}{% endif %} · {{ a.minutes }} min read</div>
                         <div class="research-title">{{ a.title }}</div>
                         <div class="research-excerpt">{{ a.excerpt }}</div>
                     </div>

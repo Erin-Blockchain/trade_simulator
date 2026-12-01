@@ -74,6 +74,11 @@
         article figure img { width: 100%; border: 1px solid var(--border-color); border-radius: 8px; display: block; }
         article figcaption { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-top: 6px; }
         .math { margin: 6px 0 20px; overflow-x: auto; color: var(--text-main); font-size: 17px; }
+        .math-calculation { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 16px; border: 1px solid var(--border-color); border-radius: 8px; background: var(--bg-card); text-align: center; line-height: 1.4; font-variant-numeric: tabular-nums; }
+        .math-fraction { display: inline-flex; flex-direction: column; align-items: stretch; text-align: center; line-height: 1.3; }
+        .math-numerator { padding: 0 9px 5px; border-bottom: 1px solid currentColor; }
+        .math-denominator { padding: 5px 9px 0; }
+        .math-result strong { color: var(--neon-green); }
         .pager { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 44px; }
         .pager a { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 8px; padding: 14px;
                    text-decoration: none; color: var(--text-main); font-family: var(--font-mono); font-size: 13px; line-height: 1.4; }
@@ -97,7 +102,7 @@
     <main>
         <a class="back" href="/#research">← All research</a>
         <img class="hero" src="{{ url_for('static', filename='research/' ~ a.slug ~ '.png') }}" alt="{{ a.title }}">
-        <div class="meta sec-{{ a.section }}">{{ a.section_name | upper }}{% if a.section == 'bnb' %} · EP {{ '%02d' % a.ep }}{% endif %} · {{ a.minutes }} min read</div>
+        <div class="meta sec-{{ a.section }}">{% if a.meta_label %}{{ a.meta_label }}{% else %}{{ a.section_name | upper }}{% if a.section == 'bnb' %} · EP {{ '%02d' % a.ep }}{% endif %}{% endif %} · {{ a.minutes }} min read</div>
         <h1>{{ a.title }}</h1>
         {% if a.series %}<div class="series">{{ a.series }}</div>{% endif %}
         <article>{{ body | safe }}</article>
