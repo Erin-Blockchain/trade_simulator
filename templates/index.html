@@ -740,7 +740,7 @@
                     <li><b>Trades:</b> Count every trade (one per transaction) up to the chosen age.</li>
                     <li><b>Unique Buyers:</b> See how many distinct wallets had bought by then.</li>
                     <li><b>Repeat Buyers:</b> Share of buyers who came back and bought again.</li>
-                    <li><b>Liquidity:</b> Pool depth at that exact moment, both sides in USD.</li>
+                    <li><b>Liquidity:</b> Real two-sided reserve value at that exact moment. For native-SOL Pump.fun bonding curves, the bracketed figure additionally includes the synthetic virtual-SOL offset; it is not extra withdrawable SOL.</li>
                     <li><b>Largest Buy / Sell:</b> Spot the single biggest entry and exit so far.</li>
                     <li><b>Top 5 Buyer Share:</b> How much of all buying came from the five biggest buyers.</li>
                 </ul>
@@ -838,7 +838,7 @@
                             <span style="color:var(--text-muted);">Repeat Buyers</span>
                             <b id="r-repeat" style="color:var(--neon-green);">-</b></div>
                         <div style="display:flex; justify-content:space-between;">
-                            <span style="color:var(--text-muted);">Liquidity</span>
+                            <span id="r-liq-label" style="color:var(--text-muted);">Liquidity</span>
                             <b id="r-liq" style="color:var(--neon-green);">-</b></div>
                         <div style="display:flex; justify-content:space-between;">
                             <span style="color:var(--text-muted);">Largest Buy</span>
@@ -994,7 +994,7 @@
             repeat_buyer_pct: { label: 'Repeat Buyers', format: v => Number(v || 0).toFixed(2) + '%' },
             avg_buy_usd: { label: 'Average Buy Size', format: v => '$' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
             avg_sell_usd: { label: 'Average Sell Size', format: v => '$' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
-            liquidity_usd: { label: 'Liquidity', format: v => '$' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
+            liquidity_usd: { label: 'Real Liquidity', format: v => '$' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
             largest_buy_usd: { label: 'Largest Buy', format: v => '$' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
             largest_sell_usd: { label: 'Largest Sell', format: v => '$' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) },
             top5_buyer_share_pct: { label: 'Top 5 Buyer Share', format: v => Number(v || 0).toFixed(2) + '%' }
@@ -1085,7 +1085,10 @@
                                         `Trades: ${intelTimelineMetrics.trades.format(p.trades)}`,
                                         `Unique Buyers: ${intelTimelineMetrics.unique_buyers.format(p.unique_buyers)}`,
                                         `Repeat Buyers: ${intelTimelineMetrics.repeat_buyer_pct.format(p.repeat_buyer_pct)}`,
-                                        `Liquidity: ${intelTimelineMetrics.liquidity_usd.format(p.liquidity_usd)}`,
+                                        `Real Liquidity: ${intelTimelineMetrics.liquidity_usd.format(p.liquidity_usd)}` +
+                                            (p.liquidity_with_virtual_sol_usd != null
+                                                ? ` (including virtual SOL: ${intelTimelineMetrics.liquidity_usd.format(p.liquidity_with_virtual_sol_usd)})`
+                                                : ''),
                                         `Largest Buy: ${intelTimelineMetrics.largest_buy_usd.format(p.largest_buy_usd)}`,
                                         `Largest Sell: ${intelTimelineMetrics.largest_sell_usd.format(p.largest_sell_usd)}`,
                                         `Top 5 Buyer Share: ${intelTimelineMetrics.top5_buyer_share_pct.format(p.top5_buyer_share_pct)}`
@@ -1277,7 +1280,13 @@
                         document.getElementById('r-trades').innerText = (d.trades ?? 0).toLocaleString();
                         document.getElementById('r-ubuyers').innerText = (d.unique_buyers ?? 0).toLocaleString();
                         document.getElementById('r-repeat').innerText = pct(d.repeat_buyer_pct);
-                        document.getElementById('r-liq').innerText = money(d.liquidity_usd);
+                        const isSolanaLiquidity = d.chain === 'solana';
+                        const virtualSolTotal = d.liquidity_with_virtual_sol_usd;
+                        document.getElementById('r-liq-label').innerText = isSolanaLiquidity ? 'Real Liquidity' : 'Liquidity';
+                        document.getElementById('r-liq').innerText = money(d.liquidity_usd) +
+                            (isSolanaLiquidity && virtualSolTotal != null
+                                ? ` (${money(virtualSolTotal)} incl. virtual SOL)`
+                                : '');
                         document.getElementById('r-lbuy').innerText = money(d.largest_buy_usd);
                         document.getElementById('r-lsell').innerText = money(d.largest_sell_usd);
                         // top5_buyer_share is a 0-1 fraction; repeat_buyer_pct is already a percent
