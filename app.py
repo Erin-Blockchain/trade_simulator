@@ -46,7 +46,7 @@ app = Flask(__name__)
 
 LAUNCH_TOPIC = ("0x8d4aad4953d0ca700d468f3753aa14432d1b35b43ec6409f051f"
                 "b6aa43a89607")
-SUPPORTED_CHAINS = ("robinhood", "bsc")
+SUPPORTED_CHAINS = ("robinhood", "bsc", "solana")
 
 
 # --------------------------------------------------------------------------- #
@@ -551,7 +551,10 @@ def _verify_launchpad(chain, token):
          in the token's first-mint block, via _bsc_launch / PortalStore.
     """
     chain = str(chain).lower()
-    token = str(token).lower()
+    token = str(token).strip()
+    # EVM addresses are case-insensitive; Solana base58 addresses are not.
+    if chain != "solana":
+        token = token.lower()
     cache_key = (chain, token)
     now = time.time()
 
@@ -609,6 +612,11 @@ def _verify_launchpad(chain, token):
                 "message": "Verified Flap launch.",
             }
             ttl = _LAUNCH_VERIFY_POSITIVE_TTL
+    elif chain == "solana":
+        from solana_seekal import verify_solana_launch
+        result = verify_solana_launch(token)
+        ttl = (_LAUNCH_VERIFY_POSITIVE_TTL if result.get("supported")
+               else _LAUNCH_VERIFY_NEGATIVE_TTL)
     else:
         raise ValueError("Unsupported chain.")
 
@@ -825,6 +833,9 @@ def _timeline_snapshot(positive, balances, supply, dev, unique_buyers,
 
 
 def _build_timeline_from_state(chain, state, requested_age_min, unit):
+    if chain == "solana":
+        from solana_seekal import build_solana_timeline
+        return build_solana_timeline(state, requested_age_min, unit)
     token = state["token"].lower()
     launch_ts = int(state["launch_ts"])
     end_ts = int(state["end_ts"])
@@ -1167,7 +1178,7 @@ def _run_timeline_job(job_key, chain, state, age_min, unit):
     try:
         result = _build_timeline_from_state(chain, state, age_min, unit)
         _set_timeline_entry(job_key, {"status": "completed", "result": result})
-    except TimelineLimitError as exc:
+    except (TimelineLimitError, ValueError) as exc:
         _set_timeline_entry(job_key, {"status": "error", "message": str(exc)})
     except Exception:
         import traceback
@@ -1218,13 +1229,20 @@ def verify_launchpad():
     automatically for every chart a user browses.
     """
     data = request.get_json(silent=True) or {}
-    token = (data.get("token") or "").strip().lower()
     chain = (data.get("chain") or "").strip().lower()
+    token = (data.get("token") or "").strip()
+    if chain != "solana":
+        token = token.lower()
 
     if chain not in SUPPORTED_CHAINS:
-        return jsonify({"error": "Seekal currently supports Robinhood Chain and BNB Chain only."}), 400
-    if not (token.startswith("0x") and len(token) == 42):
-        return jsonify({"error": "Enter a valid token contract address."}), 400
+        return jsonify({"error": "Seekal supports Robinhood Chain, BNB Chain and Solana."}), 400
+    if chain == "solana":
+        from solana_seekal import is_solana_pubkey
+        valid_token = is_solana_pubkey(token)
+    else:
+        valid_token = token.startswith("0x") and len(token) == 42
+    if not valid_token:
+        return jsonify({"error": "Enter a valid token address for the selected chain."}), 400
 
     try:
         result = _verify_launchpad(chain, token)
@@ -1242,8 +1260,10 @@ def verify_launchpad():
 def intel():
     try:
         data = request.json or {}
-        token = (data.get('token') or '').strip().lower()
-        chain = (data.get('chain') or 'robinhood').lower()
+        chain = (data.get('chain') or 'robinhood').strip().lower()
+        token = (data.get('token') or '').strip()
+        if chain != "solana":
+            token = token.lower()
         raw_unit = (data.get('unit') or 'min').lower()
         if raw_unit in ('hour', 'hours', 'hr', 'h'):
             unit = 'hour'
@@ -1284,8 +1304,13 @@ def intel():
 
         if chain not in SUPPORTED_CHAINS:
             return jsonify({"error": f"Chain '{chain}' not supported yet."}), 400
-        if not (token.startswith('0x') and len(token) == 42):
-            return jsonify({"error": "Enter a valid token address (0x + 40 hex)."}), 400
+        if chain == "solana":
+            from solana_seekal import is_solana_pubkey
+            valid_token = is_solana_pubkey(token)
+        else:
+            valid_token = token.startswith('0x') and len(token) == 42
+        if not valid_token:
+            return jsonify({"error": "Enter a valid token address for the selected chain."}), 400
         if age_min <= 0:
             return jsonify({"error": "Age must be greater than 0."}), 400
 
@@ -1295,7 +1320,11 @@ def intel():
 
         def run_background_job():
             try:
-                fn = bsc_intel if chain == "bsc" else rh_intel
+                if chain == "solana":
+                    from solana_seekal import solana_intel
+                    fn = solana_intel
+                else:
+                    fn = bsc_intel if chain == "bsc" else rh_intel
                 metrics, timeline_state = fn(token, age_min, return_timeline_data=True)
                 out = {"token": token, "chain": chain, "unit": unit,
                        "age": age, "age_min": age_min, **metrics}
@@ -1328,15 +1357,22 @@ def intel():
 def intel_timeline():
     """Return a separately generated timeline for a completed snapshot query."""
     data = request.json or {}
-    token = (data.get('token') or '').strip().lower()
-    chain = (data.get('chain') or 'robinhood').lower()
+    chain = (data.get('chain') or 'robinhood').strip().lower()
+    token = (data.get('token') or '').strip()
+    if chain != "solana":
+        token = token.lower()
     unit = (data.get('unit') or 'min').lower()
     try:
         age = float(data.get('age', 15))
     except (TypeError, ValueError):
         return jsonify({"error": "Invalid age."}), 400
     age_min = age * 60 if unit in ('hour', 'hours', 'hr', 'h') else age
-    if chain not in SUPPORTED_CHAINS or not (token.startswith('0x') and len(token) == 42):
+    if chain == "solana":
+        from solana_seekal import is_solana_pubkey
+        valid_token = is_solana_pubkey(token)
+    else:
+        valid_token = token.startswith('0x') and len(token) == 42
+    if chain not in SUPPORTED_CHAINS or not valid_token:
         return jsonify({"error": "Invalid chain or token address."}), 400
     if (unit not in ('min', 'minute', 'minutes', 'hour', 'hours', 'hr', 'h')
             or not math.isfinite(age_min) or age_min <= 0):
