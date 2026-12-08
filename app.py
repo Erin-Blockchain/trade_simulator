@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import types
+from datetime import datetime, timezone
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
@@ -69,6 +70,26 @@ def log_usage(tool, detail=""):
                 f.write(line)
     except OSError:
         pass                         # logging must never break the app
+
+
+def _parse_exact_snapshot_time(value):
+    """Parse an ISO-8601 snapshot time that explicitly includes a UTC offset.
+
+    The browser sends an ISO string produced from the selected local date/time
+    plus the user's chosen UTC offset. Naive timestamps are rejected so the
+    server timezone can never silently change the requested snapshot.
+    """
+    if value in (None, ""):
+        return None, None
+    raw = str(value).strip()
+    try:
+        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        raise ValueError("Choose a valid date and time.")
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("Exact snapshot time must include its UTC offset.")
+    utc = parsed.astimezone(timezone.utc)
+    return int(utc.timestamp()), utc.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
 def binomial_pmf(n, k, p):
@@ -302,7 +323,7 @@ class _Const(dict):
     def get(self, *_a, **_k): return self._v
 
 
-def rh_intel(token, age_min, return_timeline_data=False):
+def rh_intel(token, age_min, return_timeline_data=False, target_ts=None):
     lblock, curve, deployer = _find_launch(token)
     if lblock is None:
         raise LookupError("Launch event not found for this token.")
@@ -311,10 +332,13 @@ def rh_intel(token, age_min, return_timeline_data=False):
     tip = _latest_block_safe()
     tip_ts = CS._block_ts_req(_rpc_solid, tip)
     launch_ts = CS._block_ts_req(_rpc_solid, lblock)
-    end_ts = int(launch_ts + age_min * 60)
+    requested_end_ts = int(target_ts) if target_ts is not None else int(launch_ts + age_min * 60)
+    if requested_end_ts < launch_ts:
+        raise LookupError("Selected snapshot time is before this token's launch.")
+    end_ts = requested_end_ts
 
-    # snapshot = the LAST block stamped at or before launch + age (every block
-    # of that second included), found on real timestamps
+    # Snapshot = the last block stamped at or before the requested UTC time
+    # (or launch + age in the original age-based mode).
     capped = end_ts + 1 > tip_ts
     if capped:
         b_end, end_ts = tip, tip_ts
@@ -322,6 +346,7 @@ def rh_intel(token, age_min, return_timeline_data=False):
         b_end = CS.find_block_at_ts(_rpc_solid, end_ts + 1, lblock, launch_ts,
                                     tip, tip_ts) - 1
     coin_age_now_min = (tip_ts - launch_ts) / 60.0
+    effective_age_min = max(0.0, (end_ts - launch_ts) / 60.0)
 
     lt = CS.launched_token(_rpc_solid, token) or {}
     pair = (lt.get("pairToken") or CS.NATIVE).lower()
@@ -376,7 +401,7 @@ def rh_intel(token, age_min, return_timeline_data=False):
     # skip set: system | {curve, PoolManager}
     skip = system | {curve, pm}
     ab = _bsc_feat_new().features_ab(rows, trs, token.lower(), launch_ts, deployer, skip,
-                                     full=max(1, math.ceil(age_min)), empty_ok=True)
+                                     full=max(1, math.ceil(effective_age_min)), empty_ok=True)
 
     out = {
         "launch_block": lblock, "target_block": b_end,
@@ -625,7 +650,7 @@ def _verify_launchpad(chain, token):
     return result
 
 
-def bsc_intel(token, age_min, return_timeline_data=False):
+def bsc_intel(token, age_min, return_timeline_data=False, target_ts=None):
     """The collector's steps (bsc_core._stage_30) with the end moment set to
     launch + age instead of +30:00; no gate. Any age, up to the coin's current
     age (like Robinhood). Every number comes from the collector's own functions."""
@@ -642,10 +667,14 @@ def bsc_intel(token, age_min, return_timeline_data=False):
     safe_ts = bsc_block_ts(pool, safe)
     coin_age_now_min = (safe_ts - lu) / 60.0
 
-    end_ts = int(lu + age_min * 60)
+    requested_end_ts = int(target_ts) if target_ts is not None else int(lu + age_min * 60)
+    if requested_end_ts < lu:
+        raise LookupError("Selected snapshot time is before this token's launch.")
+    end_ts = requested_end_ts
     capped = end_ts >= safe_ts
     if capped:
         end_ts = safe_ts
+    effective_age_min = max(0.0, (end_ts - lu) / 60.0)
     clock = _AgeClock(pool, lb, lu, store, safe, safe_ts)
     if capped:
         b_end = safe
@@ -659,7 +688,7 @@ def bsc_intel(token, age_min, return_timeline_data=False):
             _fill_portal(pool, store, lb, safe)
             b_end = clock.last_block(end_ts)
     clock.end_ts, clock.b_end = end_ts, b_end
-    F = age_min if not capped else (end_ts - lu) / 60.0
+    F = effective_age_min
     F = int(F) if float(F).is_integer() else F
 
     q, qsrc, qage = pricer.usd(L["quote"], end_ts, rpc=pool, block_fn=lambda: b_end, closed=True)
@@ -1259,44 +1288,63 @@ def verify_launchpad():
 @app.route('/api/intel', methods=['POST'])
 def intel():
     try:
-        data = request.json or {}
+        data = request.get_json(silent=True) or {}
         chain = (data.get('chain') or 'robinhood').strip().lower()
         token = (data.get('token') or '').strip()
         if chain != "solana":
             token = token.lower()
+
         raw_unit = (data.get('unit') or 'min').lower()
         if raw_unit in ('hour', 'hours', 'hr', 'h'):
             unit = 'hour'
         elif raw_unit in ('min', 'minute', 'minutes'):
             unit = 'min'
         else:
-            return jsonify({"error": "Choose minutes or hours."}), 400
+            return jsonify({"error": "Choose minutes or hours for the timeline."}), 400
+
         try:
-            age = float(data.get('age', 15))
-        except (TypeError, ValueError):
-            return jsonify({"error": "Enter a valid age."}), 400
-        if not math.isfinite(age) or age <= 0:
-            return jsonify({"error": "Age must be greater than 0."}), 400
+            target_ts, target_time_utc = _parse_exact_snapshot_time(data.get('target_time'))
+        except ValueError as exc:
+            return jsonify({"error": str(exc)}), 400
+        if target_ts is not None and target_ts > int(time.time()):
+            return jsonify({"error": "Selected snapshot time cannot be in the future."}), 400
 
-        age_min = age * 60 if unit == 'hour' else age
-        job_key = f"{chain}_{token}_{age_min}_{unit}"
+        if target_ts is None:
+            try:
+                age = float(data.get('age', 15))
+            except (TypeError, ValueError):
+                return jsonify({"error": "Enter a valid age."}), 400
+            if not math.isfinite(age) or age <= 0:
+                return jsonify({"error": "Age must be greater than 0."}), 400
+            age_min = age * 60 if unit == 'hour' else age
+            job_key = f"{chain}_{token}_{age_min}_{unit}"
+            query_mode = "age"
+        else:
+            age = None
+            age_min = 0.0  # each chain computes elapsed age from its verified launch time
+            job_key = f"{chain}_{token}_utc_{target_ts}_{unit}"
+            query_mode = "exact_time"
 
-        # 1. Return completed data instantly if cached
+        # 1. Return completed data instantly if cached.
         if job_key in JOB_STORE and JOB_STORE[job_key].get("status") == "completed":
             res = JOB_STORE[job_key]["result"]
-            if res.get("note"):          # "showing its current age": recompute next time
+            # Age-mode queries that were capped by a young token can refresh
+            # on a later request. An exact-time query is immutable: keep the
+            # best chain state already obtained for that exact requested time.
+            if res.get("note") and query_mode == "age":
                 del JOB_STORE[job_key]
                 with _timeline_lock:
                     TIMELINE_STORE.pop(job_key, None)
-            return jsonify(res)
+            else:
+                return jsonify(res)
 
-        # 2. If a background job is actively running, tell the frontend to keep waiting
+        # 2. If a background job is actively running, keep polling the same key.
         if job_key in JOB_STORE and JOB_STORE[job_key].get("status") == "processing":
             return jsonify({"status": "processing",
                             "progress": JOB_STORE[job_key].get("progress", 0),
                             "message": "Historical replay in progress..."}), 202
 
-        # 3. If a previous run failed, clear it and return the error
+        # 3. If a previous run failed, clear it and return the error.
         if job_key in JOB_STORE and JOB_STORE[job_key].get("status") == "error":
             err_msg = JOB_STORE[job_key].get("message")
             del JOB_STORE[job_key]
@@ -1311,11 +1359,10 @@ def intel():
             valid_token = token.startswith('0x') and len(token) == 42
         if not valid_token:
             return jsonify({"error": "Enter a valid token address for the selected chain."}), 400
-        if age_min <= 0:
-            return jsonify({"error": "Age must be greater than 0."}), 400
 
-        # 4. Mark as processing and launch background thread
-        log_usage("token_intel", f"{chain} {token} {age_min:g}min")
+        detail = (f"{chain} {token} at {target_time_utc}" if target_ts is not None
+                  else f"{chain} {token} {age_min:g}min")
+        log_usage("token_intel", detail)
         JOB_STORE[job_key] = {"status": "processing", "progress": 0}
 
         def run_background_job():
@@ -1325,48 +1372,69 @@ def intel():
                     fn = solana_intel
                 else:
                     fn = bsc_intel if chain == "bsc" else rh_intel
-                metrics, timeline_state = fn(token, age_min, return_timeline_data=True)
-                out = {"token": token, "chain": chain, "unit": unit,
-                       "age": age, "age_min": age_min, **metrics}
+                metrics, timeline_state = fn(
+                    token, age_min, return_timeline_data=True, target_ts=target_ts
+                )
+                actual_age_min = max(
+                    0.0,
+                    (int(timeline_state["end_ts"]) - int(timeline_state["launch_ts"])) / 60.0
+                )
+                snapshot_ts = int(timeline_state["end_ts"])
+                out = {
+                    "token": token, "chain": chain, "unit": unit,
+                    "query_mode": query_mode,
+                    "age": age, "age_min": actual_age_min,
+                    "requested_target_time_utc": target_time_utc,
+                    "snapshot_time_utc": datetime.fromtimestamp(
+                        snapshot_ts, timezone.utc
+                    ).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                    **metrics,
+                }
                 JOB_STORE[job_key] = {"status": "completed", "result": out}
-                _queue_timeline_job(job_key, chain, timeline_state, age_min, unit)
-            except LookupError as e:          # our own plain-language messages
+                _queue_timeline_job(job_key, chain, timeline_state, actual_age_min, unit)
+            except LookupError as e:
                 JOB_STORE[job_key] = {"status": "error", "message": str(e)}
             except C.Skip as e:
                 print(f"[intel] {chain} {token} skipped: {e}", flush=True)
                 JOB_STORE[job_key] = {"status": "error",
                                       "message": SKIP_MESSAGES.get(e.outcome, GENERIC_ERROR)}
             except Exception:
-                # the real error goes to the server log (journalctl -u tradeapp),
-                # never to the visitor
                 import traceback
-                print(f"[intel] {chain} {token} age {age_min} min failed:", flush=True)
+                print(f"[intel] {chain} {token} age {age_min:g} min failed:", flush=True)
                 traceback.print_exc()
                 JOB_STORE[job_key] = {"status": "error", "message": GENERIC_ERROR}
 
         background_executor.submit(run_background_job)
         return jsonify({"status": "processing", "message": "Initial scan initiated..."}), 202
 
-    except Exception as e:
+    except Exception:
         import traceback
         traceback.print_exc()
         return jsonify({"error": GENERIC_ERROR}), 500
 
-
 @app.route('/api/intel/timeline', methods=['POST'])
 def intel_timeline():
-    """Return a separately generated timeline for a completed snapshot query."""
-    data = request.json or {}
+    """Return the launch-to-snapshot timeline for the same age/time query."""
+    data = request.get_json(silent=True) or {}
     chain = (data.get('chain') or 'robinhood').strip().lower()
     token = (data.get('token') or '').strip()
     if chain != "solana":
         token = token.lower()
     unit = (data.get('unit') or 'min').lower()
+    if unit in ('hour', 'hours', 'hr', 'h'):
+        unit_key = 'hour'
+    elif unit in ('min', 'minute', 'minutes'):
+        unit_key = 'min'
+    else:
+        return jsonify({"error": "Invalid timeline interval."}), 400
+
     try:
-        age = float(data.get('age', 15))
-    except (TypeError, ValueError):
-        return jsonify({"error": "Invalid age."}), 400
-    age_min = age * 60 if unit in ('hour', 'hours', 'hr', 'h') else age
+        target_ts, _target_time_utc = _parse_exact_snapshot_time(data.get('target_time'))
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if target_ts is not None and target_ts > int(time.time()):
+        return jsonify({"error": "Selected snapshot time cannot be in the future."}), 400
+
     if chain == "solana":
         from solana_seekal import is_solana_pubkey
         valid_token = is_solana_pubkey(token)
@@ -1374,11 +1442,19 @@ def intel_timeline():
         valid_token = token.startswith('0x') and len(token) == 42
     if chain not in SUPPORTED_CHAINS or not valid_token:
         return jsonify({"error": "Invalid chain or token address."}), 400
-    if (unit not in ('min', 'minute', 'minutes', 'hour', 'hours', 'hr', 'h')
-            or not math.isfinite(age_min) or age_min <= 0):
-        return jsonify({"error": "Invalid timeline interval."}), 400
-    unit_key = 'hour' if unit in ('hour', 'hours', 'hr', 'h') else 'min'
-    job_key = f"{chain}_{token}_{age_min}_{unit_key}"
+
+    if target_ts is not None:
+        job_key = f"{chain}_{token}_utc_{target_ts}_{unit_key}"
+    else:
+        try:
+            age = float(data.get('age', 15))
+        except (TypeError, ValueError):
+            return jsonify({"error": "Invalid age."}), 400
+        age_min = age * 60 if unit_key == 'hour' else age
+        if not math.isfinite(age_min) or age_min <= 0:
+            return jsonify({"error": "Invalid timeline interval."}), 400
+        job_key = f"{chain}_{token}_{age_min}_{unit_key}"
+
     with _timeline_lock:
         entry = TIMELINE_STORE.get(job_key)
     if not entry:
@@ -1388,7 +1464,6 @@ def intel_timeline():
     if entry.get("status") == "error":
         return jsonify({"error": entry.get("message", "Timeline could not be generated.")}), 500
     return jsonify(entry.get("result") or {"error": "Timeline result is missing."})
-
 
 if __name__ == '__main__':
     app.run(debug=True)
